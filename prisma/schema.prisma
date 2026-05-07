@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// 사용자 (mmm SSO 동기화)
+// ─────────────────────────────────────────────
+model User {
+  id             String   @id @default(uuid())
+  mmmUserId      String?  @unique @map("mmm_user_id")
+  email          String   @unique
+  name           String
+  department     String?
+  employeeNumber String?  @map("employee_number")
+  jobGrade       String?  @map("job_grade")
+  passwordHash   String?  @map("password_hash")
+  role           UserRole @default(USER)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  coupons             MonthlyCoupon[]
+  orders              Order[]
+  notificationSetting NotificationSetting?
+
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// ─────────────────────────────────────────────
+// 월별 쿠폰 (매월 1일 발급, 미사용 소멸)
+// ─────────────────────────────────────────────
+model MonthlyCoupon {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  yearMonth String   @map("year_month") // "2026-05"
+  total     Int      @default(10)
+  used      Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, yearMonth])
+  @@map("monthly_coupons")
+}
+
+// ─────────────────────────────────────────────
+// 메뉴 (일자별, 1~2개)
+// ─────────────────────────────────────────────
+model Menu {
+  id          String   @id @default(uuid())
+  date        DateTime @unique @db.Date
+  menuNameA   String   @map("menu_name_a")
+  menuImageA  String   @map("menu_image_a")
+  menuNameB   String?  @map("menu_name_b")
+  menuImageB  String?  @map("menu_image_b")
+  createdById String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("menus")
+}
+
+// ─────────────────────────────────────────────
+// 도시락 신청
+// ─────────────────────────────────────────────
+model Order {
+  id          String      @id @default(uuid())
+  userId      String      @map("user_id")
+  date        DateTime    @db.Date
+  menuChoice  MenuChoice  @map("menu_choice")
+  status      OrderStatus @default(CONFIRMED)
+  cancelledAt DateTime?   @map("cancelled_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date, status])
+  @@map("orders")
+}
+
+enum MenuChoice {
+  A
+  B
+}
+
+enum OrderStatus {
+  CONFIRMED
+  CANCELLED_BY_USER
+  CANCELLED_AUTO
+}
+
+// ─────────────────────────────────────────────
+// 공휴일
+// ─────────────────────────────────────────────
+model Holiday {
+  id          String   @id @default(uuid())
+  date        DateTime @unique @db.Date
+  name        String
+  createdById String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("holidays")
+}
+
+// ─────────────────────────────────────────────
+// 알림 설정 (개인별)
+// ─────────────────────────────────────────────
+model NotificationSetting {
+  id     String @id @default(uuid())
+  userId String @unique @map("user_id")
+
+  orderCompletedEmail   Boolean @default(true)  @map("order_completed_email")
+  orderCompletedTeams   Boolean @default(false) @map("order_completed_teams")
+  deadlineReminderEmail Boolean @default(false) @map("deadline_reminder_email")
+  deadlineReminderTeams Boolean @default(true)  @map("deadline_reminder_teams")
+  autoCancelledEmail    Boolean @default(true)  @map("auto_cancelled_email")
+  autoCancelledTeams    Boolean @default(true)  @map("auto_cancelled_teams")
+  menuUploadedEmail     Boolean @default(false) @map("menu_uploaded_email")
+  menuUploadedTeams     Boolean @default(true)  @map("menu_uploaded_teams")
+  couponLowEmail        Boolean @default(true)  @map("coupon_low_email")
+  couponLowTeams        Boolean @default(false) @map("coupon_low_teams")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_settings")
+}
+
+// ─────────────────────────────────────────────
+// SMS 설정 (단일 row)
+// ─────────────────────────────────────────────
+model SmsConfig {
+  id          String   @id @default(uuid())
+  vendorPhone String   @map("vendor_phone")
+  vendorEmail String   @default("") @map("vendor_email")
+  sendTime    String   @default("09:00") @map("send_time")
+  template    String   @db.Text
+  updatedById String   @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("sms_config")
+}
+
+// ─────────────────────────────────────────────
+// SMS 발송 이력
+// ─────────────────────────────────────────────
+model SmsLog {
+  id           String    @id @default(uuid())
+  date         DateTime  @db.Date
+  phone        String
+  content      String    @db.Text
+  totalCount   Int       @map("total_count")
+  menuACount   Int       @map("menu_a_count")
+  menuBCount   Int       @map("menu_b_count")
+  status       SmsStatus
+  errorMessage String?   @map("error_message") @db.Text
+  sentAt       DateTime  @default(now()) @map("sent_at")
+
+  @@index([date])
+  @@map("sms_logs")
+}
+
+enum SmsStatus {
+  SUCCESS
+  FAILED
+}
+
+// ─────────────────────────────────────────────
+// 알림 발송 이력
+// ─────────────────────────────────────────────
+model NotificationLog {
+  id      String              @id @default(uuid())
+  userId  String              @map("user_id")
+  type    NotificationType
+  channel NotificationChannel
+  status  NotificationStatus
+  sentAt  DateTime            @default(now()) @map("sent_at")
+
+  @@index([userId, sentAt])
+  @@map("notification_logs")
+}
+
+enum NotificationType {
+  ORDER_COMPLETED
+  DEADLINE_REMINDER
+  AUTO_CANCELLED
+  MENU_UPLOADED
+  COUPON_LOW
+}
+
+enum NotificationChannel {
+  EMAIL
+  TEAMS
+}
+
+enum NotificationStatus {
+  SUCCESS
+  FAILED
+}
